@@ -13,7 +13,7 @@ RISK_PER_TRADE_PCT = 2.5
 MAX_LEVERAGE = 10
 
 MIN_24H_VOLUME_USDT = 50_000_000
-TOP_COINS_LIMIT = 40
+TOP_COINS_LIMIT = 25
 
 THRESHOLDS = {
     "1m_price_pct": 2.2,
@@ -35,18 +35,27 @@ BINANCE_CHART_BASE = "https://binance.com"
 
 
 def fetch_json(path: str, params: dict = None):
+    """Запрос с защитой от 429 (Too Many Requests) и переключением серверов."""
     last_err = None
-    for base in ENDPOINTS:
-        try:
-            resp = requests.get(f"{base}{path}", params=params, timeout=10)
-            if resp.status_code == 451:
-                last_err = f"HTTP 451 на {base}"
+    for attempt in range(3):
+        for base in ENDPOINTS:
+            try:
+                resp = requests.get(f"{base}{path}", params=params, timeout=10)
+                if resp.status_code == 429:
+                    wait_sec = int(resp.headers.get("Retry-After", 12))
+                    print(f"Лимит запросов (429) на {base}, жду {wait_sec} сек...")
+                    time.sleep(wait_sec)
+                    last_err = f"HTTP 429 на {base}"
+                    continue
+                if resp.status_code == 451:
+                    last_err = f"HTTP 451 на {base}"
+                    continue
+                resp.raise_for_status()
+                return resp.json()
+            except Exception as e:
+                last_err = e
                 continue
-            resp.raise_for_status()
-            return resp.json()
-        except Exception as e:
-            last_err = e
-            continue
+        time.sleep(3)
     raise RuntimeError(f"Не удалось получить данные {path}: {last_err}")
 
 
@@ -203,6 +212,7 @@ def check_oi_multi_tf(symbol: str):
             alerts.append(f"{icon} <b>({label}):</b> {oi_chg:+.2f}%")
             if is_high_tf:
                 high_tf_hit = True
+        time.sleep(0.1)
 
     return alerts, high_tf_hit
 
@@ -259,7 +269,7 @@ def run_scanner():
             )
             triggered_reports.append(block)
 
-        time.sleep(0.15)
+        time.sleep(0.4)
 
     if triggered_reports:
         header = f"🎯 <b>Отобранные сетапы Binance ({len(triggered_reports)})</b>\n\n"
