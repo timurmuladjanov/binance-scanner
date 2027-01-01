@@ -25,17 +25,16 @@ THRESHOLDS = {
 }
 
 ENDPOINTS = [
-    "https://binance.com",
-    "https://binance.com",
-    "https://binance.com"
+    "https://fapi." + "binance.com",
+    "https://fapi1." + "binance.com",
+    "https://fapi2." + "binance.com"
 ]
 
 TG_API_BASE = "https://api." + "telegram.org"
-BINANCE_CHART_BASE = "https://binance.com"
+BINANCE_CHART_BASE = "https://www." + "https://binance.com"
 
 
 def fetch_json(path: str, params: dict = None):
-    """Запрос с защитой от 429 (Too Many Requests) и переключением серверов."""
     last_err = None
     for attempt in range(3):
         for base in ENDPOINTS:
@@ -43,7 +42,6 @@ def fetch_json(path: str, params: dict = None):
                 resp = requests.get(f"{base}{path}", params=params, timeout=10)
                 if resp.status_code == 429:
                     wait_sec = int(resp.headers.get("Retry-After", 12))
-                    print(f"Лимит запросов (429) на {base}, жду {wait_sec} сек...")
                     time.sleep(wait_sec)
                     last_err = f"HTTP 429 на {base}"
                     continue
@@ -120,7 +118,7 @@ def get_atr_and_direction(symbol: str, current_price: float):
     return atr, move_45m_pct
 
 
-def calculate_risk_plan(price: float, atr: float, direction: str):
+def calculate_compact_plan(price: float, atr: float, direction: str):
     risk_usd = DEPOSIT_USDT * (RISK_PER_TRADE_PCT / 100.0)
 
     raw_stop_dist = atr * 1.5
@@ -139,6 +137,7 @@ def calculate_risk_plan(price: float, atr: float, direction: str):
         actual_risk_usd = risk_usd
 
     rec_leverage = max(1, min(MAX_LEVERAGE, round(position_size_usdt / (DEPOSIT_USDT * 0.5))))
+    margin_usd = position_size_usdt / rec_leverage
 
     if direction == "LONG":
         sl = price - stop_dist
@@ -153,10 +152,8 @@ def calculate_risk_plan(price: float, atr: float, direction: str):
     decimals = min(decimals, 6)
 
     return (
-        f"🛡 <b>Риск-план ({direction} | Депо ${DEPOSIT_USDT:.0f}, риск ${actual_risk_usd:.2f}):</b>\n"
-        f"• Стоп-лосс: <code>{sl:.{decimals}f}</code> (-{stop_pct:.2f}%)\n"
-        f"• Тейк 1 (1:2): <code>{tp1:.{decimals}f}</code> | Тейк 2 (1:3): <code>{tp2:.{decimals}f}</code>\n"
-        f"• Объем позиции: <b>${position_size_usdt:.1f}</b> (плечо ~{rec_leverage}x, маржа ~${position_size_usdt/rec_leverage:.1f})"
+        f"🎯 Вход: <code>{price}</code> | 🛑 SL: <code>{sl:.{decimals}f}</code> (-{stop_pct:.1f}%) | ✅ TP: <code>{tp1:.{decimals}f}</code> / <code>{tp2:.{decimals}f}</code>\n"
+        f"💰 Позиция: <b>${position_size_usdt:.1f}</b> (плечо <code>{rec_leverage}x</code>, маржа <code>${margin_usd:.1f}</code>, риск <code>${actual_risk_usd:.2f}</code>)"
     )
 
 
@@ -178,8 +175,7 @@ def check_1m_anomaly(symbol: str):
 
     if abs(price_chg) >= THRESHOLDS["1m_price_pct"] and vol_mult >= THRESHOLDS["1m_vol_mult"]:
         bias = 1 if price_chg > 0 else -1
-        direction = "🟢 Памп" if price_chg > 0 else "🔴 Дамп/Ликвидации"
-        return [f"⚡ <b>1m {direction}:</b> {price_chg:+.2f}% (Объем x{vol_mult:.1f})"], bias
+        return [f"1м импульс <code>{price_chg:+.1f}%</code> (V x{vol_mult:.1f})"], bias
 
     return [], 0
 
@@ -208,8 +204,7 @@ def check_oi_multi_tf(symbol: str):
 
         oi_chg = ((curr_oi - prev_oi) / prev_oi) * 100
         if abs(oi_chg) >= THRESHOLDS[threshold_key]:
-            icon = "📈 Приток OI" if oi_chg > 0 else "💥 Сброс OI (ликвидации)"
-            alerts.append(f"{icon} <b>({label}):</b> {oi_chg:+.2f}%")
+            alerts.append(f"OI {label} <code>{oi_chg:+.1f}%</code>")
             if is_high_tf:
                 high_tf_hit = True
         time.sleep(0.1)
@@ -218,7 +213,7 @@ def check_oi_multi_tf(symbol: str):
 
 
 def run_scanner():
-    print("Запуск фильтра качественных сетапов Binance Futures...")
+    print("Запуск компактного фильтра Binance Futures...")
     top_coins = get_top_liquid_symbols()
     funding_map = get_funding_map()
     triggered_reports = []
@@ -234,12 +229,8 @@ def run_scanner():
         bias_score = 0
 
         if abs(funding) >= THRESHOLDS["funding_extreme"]:
-            if funding > 0:
-                coin_alerts.append(f"💸 <b>Фандинг:</b> {funding:+.4f}% (Перегрев лонгов)")
-                bias_score -= 1
-            else:
-                coin_alerts.append(f"💸 <b>Фандинг:</b> {funding:+.4f}% (Перегрев шортов / сквиз)")
-                bias_score += 1
+            coin_alerts.append(f"Фандинг <code>{funding:+.3f}%</code>")
+            bias_score += -1 if funding > 0 else 1
 
         m1_alerts, m1_bias = check_1m_anomaly(symbol)
         coin_alerts.extend(m1_alerts)
@@ -254,31 +245,34 @@ def run_scanner():
                 if bias_score == 0:
                     bias_score = 1 if move_45m >= 0 else -1
                 setup_dir = "LONG" if bias_score > 0 else "SHORT"
-                risk_block = calculate_risk_plan(price, atr, setup_dir)
+                dir_icon = "🟢" if setup_dir == "LONG" else "🔴"
+                risk_line = calculate_compact_plan(price, atr, setup_dir)
             else:
-                risk_block = "⚠️ Недостаточно данных свечей для расчета ATR."
+                setup_dir = "—"
+                dir_icon = "⚪️"
+                risk_line = "⚠️ Нет данных ATR"
 
             chart_url = f"{BINANCE_CHART_BASE}{symbol}"
-            quality_tag = "💎 СИЛЬНЫЙ СЕТАП" if len(coin_alerts) >= 2 else "📌 ТРЕНДОВЫЙ СИГНАЛ"
+            quality_icon = "💎" if len(coin_alerts) >= 2 else "📌"
+            triggers_str = ", ".join(coin_alerts)
 
             block = (
-                f"{quality_tag} | <b><a href='{chart_url}'>{symbol}</a></b>\n"
-                f"💵 Цена: <code>{price}</code> ({chg_24h:+.2f}% за 24ч) | Объем: ${vol_24h_m:.1f}M\n"
-                + "\n".join(coin_alerts) + "\n\n"
-                + risk_block
+                f"{quality_icon} <b><a href='{chart_url}'>{symbol}</a></b> • {dir_icon} <b>{setup_dir}</b> ({chg_24h:+.1f}% за 24ч)\n"
+                f"📊 {triggers_str} | V24ч: <code>${vol_24h_m:.0f}M</code>\n"
+                f"{risk_line}"
             )
             triggered_reports.append(block)
 
         time.sleep(0.4)
 
     if triggered_reports:
-        header = f"🎯 <b>Отобранные сетапы Binance ({len(triggered_reports)})</b>\n\n"
+        header = f"🎯 <b>Binance Сетапы ({len(triggered_reports)}) • Депо ${DEPOSIT_USDT:.0f}</b>\n\n"
         full_message = header + "\n\n".join(triggered_reports)
         for i in range(0, len(full_message), 4000):
             send_telegram(full_message[i:i+4000])
-        print(f"Отправлено качественных сетапов: {len(triggered_reports)}")
+        print(f"Отправлено компактных сетапов: {len(triggered_reports)}")
     else:
-        print("Качественных сетапов на этом цикле нет — рынок спокойный.")
+        print("Качественных сетапов на этом цикле нет.")
 
 
 if __name__ == "__main__":
