@@ -25,13 +25,20 @@ THRESHOLDS = {
 }
 
 ENDPOINTS = [
-    "https://fapi." + "binance.com",
-    "https://fapi1." + "binance.com",
-    "https://fapi2." + "binance.com"
+    "https://binance.com",
+    "https://binance.com",
+    "https://binance.com",
+    "https://binance.com",
+    "https://binance.com"
 ]
 
-TG_API_BASE = "https://api." + "telegram.org"
-BINANCE_CHART_BASE = "https://www." + "https://binance.com"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json"
+}
+
+TG_API_BASE = "https://telegram.org"
+BINANCE_CHART_BASE = "https://binance.com"
 
 
 def fetch_json(path: str, params: dict = None):
@@ -39,14 +46,14 @@ def fetch_json(path: str, params: dict = None):
     for attempt in range(3):
         for base in ENDPOINTS:
             try:
-                resp = requests.get(f"{base}{path}", params=params, timeout=10)
+                resp = requests.get(f"{base}{path}", params=params, headers=HEADERS, timeout=12)
                 if resp.status_code == 429:
                     wait_sec = int(resp.headers.get("Retry-After", 12))
                     time.sleep(wait_sec)
                     last_err = f"HTTP 429 на {base}"
                     continue
                 if resp.status_code == 451:
-                    last_err = f"HTTP 451 на {base}"
+                    last_err = f"HTTP 451 (геоблок США) на {base}"
                     continue
                 resp.raise_for_status()
                 if not resp.text or not resp.text.strip():
