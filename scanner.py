@@ -8,43 +8,39 @@ CHAT_IDS = [
     os.environ.get("CHAT_ID2")
 ]
 
-# Настройки депозита и риск-менеджмента
-DEPOSIT_USDT = 100.0        # Ваш текущий депозит
-RISK_PER_TRADE_PCT = 2.5    # Риск на 1 сделку ($2.50 при депозите $100)
-MAX_LEVERAGE = 10           # Максимально допустимое плечо для безопасности
+DEPOSIT_USDT = 100.0
+RISK_PER_TRADE_PCT = 2.5
+MAX_LEVERAGE = 10
 
-# Строгие фильтры для отбора качественных сетапов
-MIN_24H_VOLUME_USDT = 50_000_000  # Только высокая ликвидность (от $50M/сутки)
-TOP_COINS_LIMIT = 40              # Топ-40 самых активных контрактов
+MIN_24H_VOLUME_USDT = 50_000_000
+TOP_COINS_LIMIT = 40
 
 THRESHOLDS = {
-    "1m_price_pct": 2.2,          # Сильный минутный импульс цены (%)
-    "1m_vol_mult": 5.0,           # Всплеск минутного объема в 5+ раз выше среднего
-    "15m_oi_pct": 4.5,            # Крупный заход/выход капитала за 15м (%)
-    "4h_oi_pct": 9.0,             # Сильный трендовый сдвиг OI за 4ч (%)
-    "1d_oi_pct": 18.0,            # Глобальная аномалия OI за 1 день (%)
-    "funding_extreme": 0.04       # Сильный перекос рынка (>= 0.04% или <= -0.04%)
+    "1m_price_pct": 2.2,
+    "1m_vol_mult": 5.0,
+    "15m_oi_pct": 4.5,
+    "4h_oi_pct": 9.0,
+    "1d_oi_pct": 18.0,
+    "funding_extreme": 0.04
 }
 
-# Полные домены API
 ENDPOINTS = [
-    "https://" + "https://binance.com",
-    "https://" + "https://binance.com",
-    "https://" + "https://binance.com"
+    "https://binance.com",
+    "https://binance.com",
+    "https://binance.com"
 ]
 
-TG_API_BASE = "https://" + "api.telegram.org"
-BINANCE_CHART_BASE = "https://" + "https://binance.com"
+TG_API_BASE = "https://telegram.org"
+BINANCE_CHART_BASE = "https://binance.com"
 
 
 def fetch_json(path: str, params: dict = None):
-    """Запрос с автоматическим перебором рабочих серверов Binance."""
     last_err = None
     for base in ENDPOINTS:
         try:
             resp = requests.get(f"{base}{path}", params=params, timeout=10)
             if resp.status_code == 451:
-                last_err = f"HTTP 451 (геоблок) на {base}"
+                last_err = f"HTTP 451 на {base}"
                 continue
             resp.raise_for_status()
             return resp.json()
@@ -55,7 +51,6 @@ def fetch_json(path: str, params: dict = None):
 
 
 def send_telegram(text: str):
-    """Отправляет сообщение всем указанным получателям (CHAT_ID1 и CHAT_ID2)."""
     active_ids = [cid.strip() for cid in CHAT_IDS if cid and cid.strip()]
     if not BOT_TOKEN or not active_ids:
         print("Не заданы TELEGRAM_BOT_TOKEN или CHAT_ID1 / CHAT_ID2")
@@ -98,7 +93,6 @@ def get_funding_map():
 
 
 def get_atr_and_direction(symbol: str, current_price: float):
-    """Считает 14-периодный ATR на 15m свечах для расчета адекватного стоп-лосса."""
     klines = fetch_json("/fapi/v1/klines", {"symbol": symbol, "interval": "15m", "limit": 16})
     if len(klines) < 15:
         return None, 0.0
@@ -118,7 +112,6 @@ def get_atr_and_direction(symbol: str, current_price: float):
 
 
 def calculate_risk_plan(price: float, atr: float, direction: str):
-    """Рассчитывает SL, TP1 (1:2), TP2 (1:3), объем позиции и плечо под депозит $100."""
     risk_usd = DEPOSIT_USDT * (RISK_PER_TRADE_PCT / 100.0)
 
     raw_stop_dist = atr * 1.5
@@ -273,8 +266,10 @@ def run_scanner():
         full_message = header + "\n\n".join(triggered_reports)
         for i in range(0, len(full_message), 4000):
             send_telegram(full_message[i:i+4000])
-print(f"Отправлено качественных сетапов: {len(triggered_reports)}")
-else:
-print("Качественных сетапов на этом цикле нет — рынок спокойный.")
-if name == "main":
-run_scanner()
+        print(f"Отправлено качественных сетапов: {len(triggered_reports)}")
+    else:
+        print("Качественных сетапов на этом цикле нет — рынок спокойный.")
+
+
+if __name__ == "__main__":
+    run_scanner()
