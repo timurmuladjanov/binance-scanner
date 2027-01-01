@@ -49,6 +49,9 @@ def fetch_json(path: str, params: dict = None):
                     last_err = f"HTTP 451 на {base}"
                     continue
                 resp.raise_for_status()
+                if not resp.text or not resp.text.strip():
+                    last_err = f"Пустой ответ от {base}"
+                    continue
                 return resp.json()
             except Exception as e:
                 last_err = e
