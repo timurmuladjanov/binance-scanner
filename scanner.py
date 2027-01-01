@@ -30,7 +30,7 @@ ENDPOINTS = [
     "https://binance.com"
 ]
 
-TG_API_BASE = "https://telegram.org"
+TG_API_BASE = "https://api." + "telegram.org"
 BINANCE_CHART_BASE = "https://binance.com"
 
 
